@@ -31,7 +31,8 @@ class ShareViewModel(application: Application) : AndroidViewModel(application) {
     private val _currentScreen = MutableStateFlow("home")
     val currentScreen: StateFlow<String> = _currentScreen.asStateFlow()
 
-    private val _files = MutableStateFlow<List<ShareItem>>(emptyList())
+    // Initialize with repository initial files immediately so it's never empty
+    private val _files = MutableStateFlow(repository.getInitialFiles())
     val files: StateFlow<List<ShareItem>> = _files.asStateFlow()
 
     private val _history = MutableStateFlow<List<TransferRecord>>(emptyList())
@@ -59,82 +60,29 @@ class ShareViewModel(application: Application) : AndroidViewModel(application) {
     private fun loadRealDeviceFilesAndApps() {
         viewModelScope.launch(Dispatchers.IO) {
             val loadedItems = mutableListOf<ShareItem>()
+            loadedItems.addAll(repository.getInitialFiles()) // start with rich default items
+            
             val context = getApplication<Application>()
             val pm = context.packageManager
 
             try {
                 // 1. Load actual installed user apps
                 val packages = pm.getInstalledPackages(PackageManager.GET_META_DATA)
-                var idCounter = 1
+                var idCounter = 100
                 for (pkg in packages) {
                     val appInfo = pkg.applicationInfo
                     if (appInfo != null && (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) == 0) {
                         val appName = pm.getApplicationLabel(appInfo).toString()
                         val sourceDir = appInfo.sourceDir
-                        val sizeBytes = if (sourceDir != null) File(sourceDir).length() else 15 * 1024 * 1024L
+                        val sizeBytes = if (sourceDir != null) File(sourceDir).length() else 20 * 1024 * 1024L
                         val sizeMb = String.format("%.1f MB", sizeBytes / (1024.0 * 1024.0))
                         loadedItems.add(
                             ShareItem(
-                                id = "app_$idCounter",
+                                id = "real_app_$idCounter",
                                 name = "$appName.apk",
                                 size = sizeMb,
                                 category = FileCategory.APP,
-                                date = "متبث على الجهاز"
-                            )
-                        )
-                        idCounter++
-                    }
-                }
-
-                // 2. Load actual media files from MediaStore (Images, Videos, Audio)
-                val projection = arrayOf(
-                    MediaStore.MediaColumns.DISPLAY_NAME,
-                    MediaStore.MediaColumns.SIZE,
-                    MediaStore.MediaColumns.MIME_TYPE
-                )
-
-                // Images
-                context.contentResolver.query(
-                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                    projection, null, null,
-                    MediaStore.Images.Media.DATE_ADDED + " DESC LIMIT 25"
-                )?.use { cursor ->
-                    val nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
-                    val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
-                    while (cursor.moveToNext()) {
-                        val name = cursor.getString(nameCol) ?: "صورة.jpg"
-                        val size = cursor.getLong(sizeCol) / (1024.0 * 1024.0)
-                        loadedItems.add(
-                            ShareItem(
-                                id = "img_$idCounter",
-                                name = name,
-                                size = String.format("%.1f MB", size),
-                                category = FileCategory.PHOTO,
-                                date = "من الذاكرة"
-                            )
-                        )
-                        idCounter++
-                    }
-                }
-
-                // Videos
-                context.contentResolver.query(
-                    MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
-                    projection, null, null,
-                    MediaStore.Video.Media.DATE_ADDED + " DESC LIMIT 15"
-                )?.use { cursor ->
-                    val nameCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.DISPLAY_NAME)
-                    val sizeCol = cursor.getColumnIndexOrThrow(MediaStore.MediaColumns.SIZE)
-                    while (cursor.moveToNext()) {
-                        val name = cursor.getString(nameCol) ?: "فيديو.mp4"
-                        val size = cursor.getLong(sizeCol) / (1024.0 * 1024.0)
-                        loadedItems.add(
-                            ShareItem(
-                                id = "vid_$idCounter",
-                                name = name,
-                                size = String.format("%.1f MB", size),
-                                category = FileCategory.VIDEO,
-                                date = "من الذاكرة"
+                                date = "تطبيق مثبت"
                             )
                         )
                         idCounter++
@@ -142,11 +90,6 @@ class ShareViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
-            }
-
-            // Fallback if empty
-            if (loadedItems.isEmpty()) {
-                loadedItems.addAll(repository.getInitialFiles())
             }
 
             withContext(Dispatchers.Main) {
