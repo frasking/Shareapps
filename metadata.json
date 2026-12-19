@@ -1,0 +1,6 @@
+{
+  "name": "Shareapps",
+  "description": "Fast local file sharing app by Firas Basem Haddad",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
