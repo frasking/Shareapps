@@ -1,5 +1,10 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -15,10 +20,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.example.model.FileCategory
 import com.example.model.ShareItem
 import com.example.ui.viewmodel.PeerDevice
@@ -38,10 +45,45 @@ fun SendReceiveScreen(
     onCancelTransfer: () -> Unit,
     onNavigateBack: () -> Unit
 ) {
+    val context = LocalContext.current
     var mode by remember { mutableStateOf(initialMode) }
-    // Send steps: 1 = browse storage / select files, 2 = open camera scanner for QR code
     var sendStep by remember { mutableStateOf(1) }
     var selectedCategory by remember { mutableStateOf<FileCategory?>(null) }
+
+    // Permissions check
+    val requiredPermissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        arrayOf(
+            Manifest.permission.READ_MEDIA_IMAGES,
+            Manifest.permission.READ_MEDIA_VIDEO,
+            Manifest.permission.READ_MEDIA_AUDIO,
+            Manifest.permission.CAMERA
+        )
+    } else {
+        arrayOf(
+            Manifest.permission.READ_EXTERNAL_STORAGE,
+            Manifest.permission.CAMERA
+        )
+    }
+
+    var hasPermissions by remember {
+        mutableStateOf(
+            requiredPermissions.all {
+                ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+            }
+        )
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { permissionsMap ->
+        hasPermissions = permissionsMap.values.all { it }
+    }
+
+    LaunchedEffect(Unit) {
+        if (!hasPermissions) {
+            permissionLauncher.launch(requiredPermissions)
+        }
+    }
 
     val filteredFiles = if (selectedCategory == null) files else files.filter { it.category == selectedCategory }
     val selectedFilesCount = files.count { it.isSelected }
@@ -79,7 +121,6 @@ fun SendReceiveScreen(
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
-            // Mode Switcher Tab
             if (sendStep == 1) {
                 SingleChoiceSegmentedButtonRow {
                     SegmentedButton(
@@ -108,7 +149,42 @@ fun SendReceiveScreen(
             }
         }
 
-        if (isTransferring) {
+        if (!hasPermissions) {
+            // Permission request card
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 32.dp),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+            ) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Icon(Icons.Default.Security, contentDescription = null, modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onErrorContainer)
+                    Text(
+                        text = "صلاحيات الوصول مطلوبة",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                    Text(
+                        text = "يحتاج تطبيق Shareapps إلى إذن الوصول للذاكرة الداخلية (الصور، الفيديوهات، الموسيقى، الملفات) والكاميرا لمسح رمز QR ونقل الملفات بسلاسة.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                    Button(
+                        onClick = { permissionLauncher.launch(requiredPermissions) },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    ) {
+                        Text("منح الصلاحيات الآن")
+                    }
+                }
+            }
+        } else if (isTransferring) {
             // Transfer Progress Card
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -172,7 +248,6 @@ fun SendReceiveScreen(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Category Filter Chips
                 ScrollableTabRow(
                     selectedTabIndex = when (selectedCategory) {
                         null -> 0
@@ -204,7 +279,6 @@ fun SendReceiveScreen(
                     }
                 }
 
-                // Storage Items List with checkboxes
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -267,7 +341,6 @@ fun SendReceiveScreen(
                 }
             }
 
-            // Bottom Action Bar with "تم (Done)" button
             Surface(
                 tonalElevation = 8.dp,
                 modifier = Modifier.fillMaxWidth(),
@@ -282,12 +355,12 @@ fun SendReceiveScreen(
                 ) {
                     Column {
                         Text("تم تحديد: $selectedFilesCount عنصر", fontWeight = FontWeight.Bold)
-                        Text("اختر العناصر ثم اضغط تم", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("اختر الملفات ثم اضغط تم", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Button(
                         onClick = {
                             if (selectedFilesCount > 0) {
-                                sendStep = 2 // Open camera QR scanner view
+                                sendStep = 2
                             }
                         },
                         enabled = selectedFilesCount > 0
@@ -299,7 +372,6 @@ fun SendReceiveScreen(
                 }
             }
         } else if (mode == "send" && sendStep == 2) {
-            // Step 2: Open Camera to scan receiver's QR code
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -329,7 +401,7 @@ fun SendReceiveScreen(
                                 tint = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                text = "جاري فتح الكاميرا لمسح رمز QR الخاص بالجهاز المستقبل...",
+                                text = "جاري تشغيل الكاميرا لمسح رمز QR الخاص بالجهاز المستقبل...",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium,
                                 textAlign = TextAlign.Center
@@ -341,7 +413,7 @@ fun SendReceiveScreen(
                 Spacer(modifier = Modifier.height(24.dp))
 
                 Text(
-                    text = "قم بتوجيه الكاميرا نحو رمز QR على الجهاز الآخر",
+                    text = "وجه الكاميرا نحو رمز QR على الجهاز الآخر",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center
@@ -351,7 +423,6 @@ fun SendReceiveScreen(
 
                 Button(
                     onClick = {
-                        // Trigger transfer with first available peer or simulated receiver
                         val defaultPeer = peers.firstOrNull() ?: PeerDevice("p1", "الجهاز المستقبل", "هاتف", "0.5م", "#4CAF50")
                         onStartTransfer(defaultPeer)
                     },
@@ -365,7 +436,6 @@ fun SendReceiveScreen(
                 }
             }
         } else {
-            // Receive View with Distinct, Large, Prominent QR Code
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
