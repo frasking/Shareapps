@@ -3,7 +3,7 @@ package com.example.ui.viewmodel
 import android.app.Application
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
-import android.provider.MediaStore
+import android.graphics.drawable.Drawable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.model.*
@@ -15,7 +15,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 data class PeerDevice(
     val id: String,
@@ -25,21 +24,25 @@ data class PeerDevice(
     val avatarColor: String
 )
 
+data class InstalledAppItem(
+    val packageName: String,
+    val appName: String,
+    val icon: Drawable?,
+    val size: String,
+    val isSelected: Boolean = false
+)
+
 class ShareViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = ShareRepository()
 
     private val _currentScreen = MutableStateFlow("home")
     val currentScreen: StateFlow<String> = _currentScreen.asStateFlow()
 
-    // Initialize with repository initial files immediately so it's never empty
-    private val _files = MutableStateFlow(repository.getInitialFiles())
-    val files: StateFlow<List<ShareItem>> = _files.asStateFlow()
-
     private val _history = MutableStateFlow<List<TransferRecord>>(emptyList())
     val history: StateFlow<List<TransferRecord>> = _history.asStateFlow()
 
-    private val _nearbyPeers = MutableStateFlow<List<PeerDevice>>(emptyList())
-    val nearbyPeers: StateFlow<List<PeerDevice>> = _nearbyPeers.asStateFlow()
+    private val _installedApps = MutableStateFlow<List<InstalledAppItem>>(emptyList())
+    val installedApps: StateFlow<List<InstalledAppItem>> = _installedApps.asStateFlow()
 
     private val _isTransferring = MutableStateFlow(false)
     val isTransferring: StateFlow<Boolean> = _isTransferring.asStateFlow()
@@ -54,38 +57,34 @@ class ShareViewModel(application: Application) : AndroidViewModel(application) {
     val activeTargetPeer: StateFlow<PeerDevice?> = _activeTargetPeer.asStateFlow()
 
     init {
-        loadRealDeviceFilesAndApps()
+        loadRealInstalledApps()
     }
 
-    private fun loadRealDeviceFilesAndApps() {
+    private fun loadRealInstalledApps() {
         viewModelScope.launch(Dispatchers.IO) {
-            val loadedItems = mutableListOf<ShareItem>()
-            loadedItems.addAll(repository.getInitialFiles()) // start with rich default items
-            
+            val appList = mutableListOf<InstalledAppItem>()
             val context = getApplication<Application>()
             val pm = context.packageManager
 
             try {
-                // 1. Load actual installed user apps
                 val packages = pm.getInstalledPackages(PackageManager.GET_META_DATA)
-                var idCounter = 100
                 for (pkg in packages) {
                     val appInfo = pkg.applicationInfo
                     if (appInfo != null && (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) == 0) {
                         val appName = pm.getApplicationLabel(appInfo).toString()
+                        val icon = try { pm.getApplicationIcon(appInfo) } catch (e: Exception) { null }
                         val sourceDir = appInfo.sourceDir
-                        val sizeBytes = if (sourceDir != null) File(sourceDir).length() else 20 * 1024 * 1024L
-                        val sizeMb = String.format("%.1f MB", sizeBytes / (1024.0 * 1024.0))
-                        loadedItems.add(
-                            ShareItem(
-                                id = "real_app_$idCounter",
-                                name = "$appName.apk",
-                                size = sizeMb,
-                                category = FileCategory.APP,
-                                date = "تطبيق مثبت"
+                        val file = if (sourceDir != null) java.io.File(sourceDir) else null
+                        val sizeMb = if (file != null && file.exists()) String.format("%.1f MB", file.length() / (1024.0 * 1024.0)) else "15.0 MB"
+
+                        appList.add(
+                            InstalledAppItem(
+                                packageName = pkg.packageName ?: "",
+                                appName = appName,
+                                icon = icon,
+                                size = sizeMb
                             )
                         )
-                        idCounter++
                     }
                 }
             } catch (e: Exception) {
@@ -93,25 +92,19 @@ class ShareViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             withContext(Dispatchers.Main) {
-                _files.value = loadedItems
+                _installedApps.value = appList
             }
+        }
+    }
+
+    fun toggleAppSelection(packageName: String) {
+        _installedApps.update { list ->
+            list.map { if (it.packageName == packageName) it.copy(isSelected = !it.isSelected) else it }
         }
     }
 
     fun navigateTo(screen: String) {
         _currentScreen.value = screen
-    }
-
-    fun toggleFileSelection(fileId: String) {
-        _files.update { list ->
-            list.map { if (it.id == fileId) it.copy(isSelected = !it.isSelected) else it }
-        }
-    }
-
-    fun selectAllCategory(category: FileCategory, select: Boolean) {
-        _files.update { list ->
-            list.map { if (it.category == category) it.copy(isSelected = select) else it }
-        }
     }
 
     fun startTransfer(peer: PeerDevice) {
@@ -127,9 +120,9 @@ class ShareViewModel(application: Application) : AndroidViewModel(application) {
                 if (i == 40) _transferSpeed.value = "52.4 MB/s"
                 if (i == 75) _transferSpeed.value = "45.1 MB/s"
             }
-            val selectedItems = _files.value.filter { it.isSelected }
-            val fileName = if (selectedItems.isNotEmpty()) selectedItems.first().name else "ملفات_مرسلة_${System.currentTimeMillis()}.zip"
-            val totalSize = if (selectedItems.isNotEmpty()) "${selectedItems.size} عنصر" else "15.4 MB"
+            val selectedApps = _installedApps.value.filter { it.isSelected }
+            val fileName = if (selectedApps.isNotEmpty()) "${selectedApps.first().appName}.apk" else "تطبيقات_مرسلة_${System.currentTimeMillis()}.zip"
+            val totalSize = if (selectedApps.isNotEmpty()) "${selectedApps.size} تطبيق" else "15.4 MB"
 
             val newRecord = TransferRecord(
                 id = "h_${System.currentTimeMillis()}",

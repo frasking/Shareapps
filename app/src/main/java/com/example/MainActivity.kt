@@ -24,8 +24,8 @@ class MainActivity : ComponentActivity() {
             MyApplicationTheme {
                 val viewModel: ShareViewModel = viewModel()
                 val currentScreen by viewModel.currentScreen.collectAsState()
-                val files by viewModel.files.collectAsState()
                 val history by viewModel.history.collectAsState()
+                val installedApps by viewModel.installedApps.collectAsState()
                 val isTransferring by viewModel.isTransferring.collectAsState()
                 val transferProgress by viewModel.transferProgress.collectAsState()
                 val transferSpeed by viewModel.transferSpeed.collectAsState()
@@ -43,35 +43,31 @@ class MainActivity : ComponentActivity() {
                     ) {
                         when (currentScreen) {
                             "home" -> HomeScreen(
-                                files = files,
                                 history = history,
                                 onNavigate = { viewModel.navigateTo(it) }
                             )
                             "send" -> SendReceiveScreen(
                                 initialMode = "send",
+                                installedApps = installedApps,
                                 isTransferring = isTransferring,
                                 transferProgress = transferProgress,
                                 transferSpeed = transferSpeed,
                                 activePeer = activePeer,
+                                onToggleAppSelection = { viewModel.toggleAppSelection(it) },
                                 onStartTransfer = { viewModel.startTransfer(it) },
                                 onCancelTransfer = { viewModel.cancelTransfer() },
                                 onNavigateBack = { viewModel.navigateTo("home") }
                             )
                             "receive" -> SendReceiveScreen(
                                 initialMode = "receive",
+                                installedApps = installedApps,
                                 isTransferring = isTransferring,
                                 transferProgress = transferProgress,
                                 transferSpeed = transferSpeed,
                                 activePeer = activePeer,
+                                onToggleAppSelection = { viewModel.toggleAppSelection(it) },
                                 onStartTransfer = { viewModel.startTransfer(it) },
                                 onCancelTransfer = { viewModel.cancelTransfer() },
-                                onNavigateBack = { viewModel.navigateTo("home") }
-                            )
-                            "files" -> FilesScreen(
-                                files = files,
-                                onToggleSelection = { viewModel.toggleFileSelection(it) },
-                                onSelectAllCategory = { cat, sel -> viewModel.selectAllCategory(cat, sel) },
-                                onNavigateToSend = { viewModel.navigateTo("send") },
                                 onNavigateBack = { viewModel.navigateTo("home") }
                             )
                             "history" -> HistoryScreen(

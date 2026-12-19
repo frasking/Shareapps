@@ -1,15 +1,18 @@
 package com.example.ui.screens
 
 import android.Manifest
-import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -20,32 +23,59 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.example.ui.viewmodel.InstalledAppItem
 import com.example.ui.viewmodel.PeerDevice
+
+@Composable
+fun DrawableImage(drawable: Drawable?, modifier: Modifier = Modifier) {
+    val bitmap = remember(drawable) {
+        if (drawable == null) return@remember null
+        val width = if (drawable.intrinsicWidth > 0) drawable.intrinsicWidth else 96
+        val height = if (drawable.intrinsicHeight > 0) drawable.intrinsicHeight else 96
+        val bitmap = android.graphics.Bitmap.createBitmap(width, height, android.graphics.Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        drawable.setBounds(0, 0, canvas.width, canvas.height)
+        drawable.draw(canvas)
+        bitmap
+    }
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap.asImageBitmap(),
+            contentDescription = null,
+            modifier = modifier
+        )
+    } else {
+        Box(modifier = modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)))
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SendReceiveScreen(
     initialMode: String, // "send" or "receive"
+    installedApps: List<InstalledAppItem>,
     isTransferring: Boolean,
     transferProgress: Float,
     transferSpeed: String,
     activePeer: PeerDevice?,
+    onToggleAppSelection: (String) -> Unit,
     onStartTransfer: (PeerDevice) -> Unit,
     onCancelTransfer: () -> Unit,
     onNavigateBack: () -> Unit
 ) {
     val context = LocalContext.current
     var mode by remember { mutableStateOf(initialMode) }
-    var sendStep by remember { mutableStateOf(1) } // 1 = waiting to pick files, 2 = QR camera scanner
+    var sendStep by remember { mutableStateOf(1) } // 1 = main send menu, 2 = installed apps browser, 3 = QR camera scanner
     var selectedFileUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
 
-    // Permissions check for storage and camera
+    // Permissions check
     val requiredPermissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
         arrayOf(
             Manifest.permission.READ_MEDIA_IMAGES,
@@ -74,13 +104,12 @@ fun SendReceiveScreen(
         hasPermissions = permissionsMap.values.all { it }
     }
 
-    // System File Picker Launcher (opens system storage browser)
     val filePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris: List<Uri> ->
         if (uris.isNotEmpty()) {
             selectedFileUris = uris
-            sendStep = 2 // Move to QR scanner step after selecting files
+            sendStep = 3 // Move to QR scanner step
         }
     }
 
@@ -89,6 +118,8 @@ fun SendReceiveScreen(
             permissionLauncher.launch(requiredPermissions)
         }
     }
+
+    val selectedAppsCount = installedApps.count { it.isSelected }
 
     Column(
         modifier = Modifier
@@ -104,7 +135,7 @@ fun SendReceiveScreen(
         ) {
             IconButton(
                 onClick = {
-                    if (sendStep == 2 && mode == "send") {
+                    if (sendStep > 1 && mode == "send") {
                         sendStep = 1
                     } else {
                         onNavigateBack()
@@ -118,7 +149,11 @@ fun SendReceiveScreen(
             }
             Text(
                 text = if (mode == "send") {
-                    if (sendStep == 1) "إرسال ملفات الهاتف" else "مسح رمز QR للاستلام"
+                    when (sendStep) {
+                        1 -> "إرسال الملفات والتطبيقات"
+                        2 -> "التطبيقات المثبتة على الجهاز"
+                        else -> "مسح رمز QR للاستلام"
+                    }
                 } else "استقبال الملفات",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
@@ -172,7 +207,7 @@ fun SendReceiveScreen(
                         color = MaterialTheme.colorScheme.onErrorContainer
                     )
                     Text(
-                        text = "يحتاج تطبيق Shareapps إلى إذن الوصول للذاكرة الداخلية لاستعراض الملفات والكاميرا لمسح رمز QR.",
+                        text = "يحتاج تطبيق Shareapps إلى إذن الوصول للتطبيقات المثبتة والذاكرة والكاميرا لمسح رمز QR ونقل الملفات.",
                         style = MaterialTheme.typography.bodyMedium,
                         textAlign = TextAlign.Center,
                         color = MaterialTheme.colorScheme.onErrorContainer
@@ -244,7 +279,7 @@ fun SendReceiveScreen(
                 }
             }
         } else if (mode == "send" && sendStep == 1) {
-            // Step 1: Button to open System File Browser (مستعرض ملفات النظام)
+            // Step 1: Main Send Menu (Installed Apps button ON TOP, then Browse Phone Storage button)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -252,9 +287,51 @@ fun SendReceiveScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
+                // 1. Installed Apps Button (زر مستقل للتطبيقات المثبتة)
                 Card(
                     modifier = Modifier
-                        .size(240.dp)
+                        .fillMaxWidth()
+                        .height(120.dp)
+                        .clickable { sendStep = 2 },
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(20.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .background(MaterialTheme.colorScheme.primary, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.Apps, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(28.dp))
+                            }
+                            Column {
+                                Text("التطبيقات المثبتة", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                                Text("استعراض تطبيقات هاتفك الحقيقية", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f))
+                            }
+                        }
+                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                // 2. Browse Phone Storage Button (تصفح ذاكرة الهاتف)
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(120.dp)
                         .clickable {
                             try {
                                 filePickerLauncher.launch(arrayOf("*/*"))
@@ -262,65 +339,135 @@ fun SendReceiveScreen(
                                 e.printStackTrace()
                             }
                         },
-                    shape = RoundedCornerShape(32.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 6.dp)
+                    shape = RoundedCornerShape(24.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
                 ) {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
+                    Row(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(20.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.FolderOpen,
-                                contentDescription = "تصفح الملفات",
-                                modifier = Modifier.size(72.dp),
-                                tint = MaterialTheme.colorScheme.primary
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .background(MaterialTheme.colorScheme.secondary, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.FolderOpen, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondary, modifier = Modifier.size(28.dp))
+                            }
+                            Column {
+                                Text("تصفح ذاكرة الهاتف", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondaryContainer)
+                                Text("صور، فيديوهات، وموسيقى وملفات", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f))
+                            }
+                        }
+                        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+                    }
+                }
+            }
+        } else if (mode == "send" && sendStep == 2) {
+            // Step 2: Installed Apps Real List with actual icons and checkboxes
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "اختر التطبيقات التي تريد إرسالها:",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(installedApps) { app ->
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onToggleAppSelection(app.packageName) },
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (app.isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
                             )
-                            Text(
-                                text = "تصفح ذاكرة الهاتف",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer
-                            )
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    // Real App Icon
+                                    DrawableImage(
+                                        drawable = app.icon,
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                    )
+                                    Column {
+                                        Text(app.appName, fontWeight = FontWeight.Bold, maxLines = 1, fontSize = 16.sp)
+                                        Text("${app.size} • ${app.packageName}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                                    }
+                                }
+                                Checkbox(
+                                    checked = app.isSelected,
+                                    onCheckedChange = { onToggleAppSelection(app.packageName) }
+                                )
+                            }
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(28.dp))
-
-                Button(
-                    onClick = {
-                        try {
-                            filePickerLauncher.launch(arrayOf("*/*"))
-                        } catch (e: Exception) {
-                            e.printStackTrace()
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(56.dp),
+                Surface(
+                    tonalElevation = 8.dp,
+                    modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(16.dp)
                 ) {
-                    Icon(Icons.Default.FolderOpen, contentDescription = null)
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Text("اختر الملفات من ذاكرة الهاتف", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text("تم تحديد: $selectedAppsCount تطبيق", fontWeight = FontWeight.Bold)
+                            Text("اضغط تم لمسح رمز QR والبدء", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                        Button(
+                            onClick = {
+                                if (selectedAppsCount > 0) {
+                                    sendStep = 3 // Move to QR scanner
+                                }
+                            },
+                            enabled = selectedAppsCount > 0
+                        ) {
+                            Text("تم (متابعة)")
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Icon(Icons.Default.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
+                        }
+                    }
                 }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Text(
-                    text = "يفتح مستعرض ملفات النظام لاختيار أي ملف، صورة، فيديو أو تطبيق والإرسال الفوري.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
             }
-        } else if (mode == "send" && sendStep == 2) {
-            // Step 2: Open Camera QR Scanner after selecting files
+        } else if (mode == "send" && sendStep == 3) {
+            // Step 3: QR Camera Scanner
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -350,7 +497,7 @@ fun SendReceiveScreen(
                                 tint = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                text = "تم تحديد ${selectedFileUris.size} ملف. جاري تشغيل الكاميرا لمسح رمز QR الخاص بالجهاز المستقبل...",
+                                text = "جاري تشغيل الكاميرا لمسح رمز QR الخاص بالجهاز المستقبل...",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.Medium,
                                 textAlign = TextAlign.Center
@@ -362,7 +509,7 @@ fun SendReceiveScreen(
                 Spacer(modifier = Modifier.height(24.dp))
 
                 Text(
-                    text = "وجه الكاميرا نحو رمز QR على الجهاز الآخر للإرسال",
+                    text = "وجه الكاميرا نحو رمز QR على الجهاز الآخر",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center

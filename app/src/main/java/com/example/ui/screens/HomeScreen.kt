@@ -18,14 +18,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.model.ShareItem
 import com.example.model.TransferRecord
 import com.example.model.TransferType
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
-    files: List<ShareItem>,
     history: List<TransferRecord>,
     onNavigate: (String) -> Unit
 ) {
@@ -127,28 +125,6 @@ fun HomeScreen(
                     Text(text = "استقبال", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondaryContainer)
                     Text(text = "عبر الرادار و QR", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f))
                 }
-            }
-        }
-
-        // Quick Browse Files Shortcut Button
-        OutlinedCard(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable { onNavigate("files") },
-            shape = RoundedCornerShape(16.dp)
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                    Text("استعراض ملفات وتطبيقات الهاتف للإرسال", fontWeight = FontWeight.Bold)
-                }
-                Icon(Icons.Default.ChevronRight, contentDescription = null)
             }
         }
 
