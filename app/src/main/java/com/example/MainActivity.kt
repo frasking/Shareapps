@@ -26,7 +26,6 @@ class MainActivity : ComponentActivity() {
                 val currentScreen by viewModel.currentScreen.collectAsState()
                 val files by viewModel.files.collectAsState()
                 val history by viewModel.history.collectAsState()
-                val peers by viewModel.nearbyPeers.collectAsState()
                 val isTransferring by viewModel.isTransferring.collectAsState()
                 val transferProgress by viewModel.transferProgress.collectAsState()
                 val transferSpeed by viewModel.transferSpeed.collectAsState()
@@ -50,26 +49,20 @@ class MainActivity : ComponentActivity() {
                             )
                             "send" -> SendReceiveScreen(
                                 initialMode = "send",
-                                files = files,
-                                peers = peers,
                                 isTransferring = isTransferring,
                                 transferProgress = transferProgress,
                                 transferSpeed = transferSpeed,
                                 activePeer = activePeer,
-                                onToggleFileSelection = { viewModel.toggleFileSelection(it) },
                                 onStartTransfer = { viewModel.startTransfer(it) },
                                 onCancelTransfer = { viewModel.cancelTransfer() },
                                 onNavigateBack = { viewModel.navigateTo("home") }
                             )
                             "receive" -> SendReceiveScreen(
                                 initialMode = "receive",
-                                files = files,
-                                peers = peers,
                                 isTransferring = isTransferring,
                                 transferProgress = transferProgress,
                                 transferSpeed = transferSpeed,
                                 activePeer = activePeer,
-                                onToggleFileSelection = { viewModel.toggleFileSelection(it) },
                                 onStartTransfer = { viewModel.startTransfer(it) },
                                 onCancelTransfer = { viewModel.cancelTransfer() },
                                 onNavigateBack = { viewModel.navigateTo("home") }
