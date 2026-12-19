@@ -56,6 +56,7 @@ class MainActivity : ComponentActivity() {
                                 transferProgress = transferProgress,
                                 transferSpeed = transferSpeed,
                                 activePeer = activePeer,
+                                onToggleFileSelection = { viewModel.toggleFileSelection(it) },
                                 onStartTransfer = { viewModel.startTransfer(it) },
                                 onCancelTransfer = { viewModel.cancelTransfer() },
                                 onNavigateBack = { viewModel.navigateTo("home") }
@@ -68,6 +69,7 @@ class MainActivity : ComponentActivity() {
                                 transferProgress = transferProgress,
                                 transferSpeed = transferSpeed,
                                 activePeer = activePeer,
+                                onToggleFileSelection = { viewModel.toggleFileSelection(it) },
                                 onStartTransfer = { viewModel.startTransfer(it) },
                                 onCancelTransfer = { viewModel.cancelTransfer() },
                                 onNavigateBack = { viewModel.navigateTo("home") }

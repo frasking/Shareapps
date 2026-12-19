@@ -1,6 +1,5 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -20,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.model.FileCategory
 import com.example.model.ShareItem
 import com.example.ui.viewmodel.PeerDevice
 
@@ -33,12 +33,18 @@ fun SendReceiveScreen(
     transferProgress: Float,
     transferSpeed: String,
     activePeer: PeerDevice?,
+    onToggleFileSelection: (String) -> Unit,
     onStartTransfer: (PeerDevice) -> Unit,
     onCancelTransfer: () -> Unit,
     onNavigateBack: () -> Unit
 ) {
     var mode by remember { mutableStateOf(initialMode) }
-    var selectedPeerForBrowse by remember { mutableStateOf<PeerDevice?>(null) }
+    // Send steps: 1 = browse storage / select files, 2 = open camera scanner for QR code
+    var sendStep by remember { mutableStateOf(1) }
+    var selectedCategory by remember { mutableStateOf<FileCategory?>(null) }
+
+    val filteredFiles = if (selectedCategory == null) files else files.filter { it.category == selectedCategory }
+    val selectedFilesCount = files.count { it.isSelected }
 
     Column(
         modifier = Modifier
@@ -53,7 +59,13 @@ fun SendReceiveScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(
-                onClick = onNavigateBack,
+                onClick = {
+                    if (sendStep == 2 && mode == "send") {
+                        sendStep = 1
+                    } else {
+                        onNavigateBack()
+                    }
+                },
                 modifier = Modifier
                     .background(MaterialTheme.colorScheme.surfaceVariant, CircleShape)
                     .minimumInteractiveComponentSize()
@@ -61,26 +73,38 @@ fun SendReceiveScreen(
                 Icon(Icons.Default.ArrowBack, contentDescription = "رجوع")
             }
             Text(
-                text = if (mode == "send") "إرسال الملفات" else "استقبال الملفات",
+                text = if (mode == "send") {
+                    if (sendStep == 1) "اختر ما تريد إرساله" else "مسح QR للاستلام"
+                } else "استقبال الملفات",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold
             )
             // Mode Switcher Tab
-            SingleChoiceSegmentedButtonRow {
-                SegmentedButton(
-                    selected = mode == "send",
-                    onClick = { mode = "send" },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
-                ) {
-                    Text("إرسال")
+            if (sendStep == 1) {
+                SingleChoiceSegmentedButtonRow {
+                    SegmentedButton(
+                        selected = mode == "send",
+                        onClick = {
+                            mode = "send"
+                            sendStep = 1
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
+                    ) {
+                        Text("إرسال")
+                    }
+                    SegmentedButton(
+                        selected = mode == "receive",
+                        onClick = {
+                            mode = "receive"
+                            sendStep = 1
+                        },
+                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
+                    ) {
+                        Text("استقبال")
+                    }
                 }
-                SegmentedButton(
-                    selected = mode == "receive",
-                    onClick = { mode = "receive" },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
-                ) {
-                    Text("استقبال")
-                }
+            } else {
+                Box(modifier = Modifier.width(48.dp))
             }
         }
 
@@ -110,7 +134,7 @@ fun SendReceiveScreen(
                         )
                     }
                     Text(
-                        text = "جاري إرسال الملفات إلى ${activePeer?.name ?: "الجهاز"}...",
+                        text = "جاري إرسال الملفات إلى الجهاز المستقبل...",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         textAlign = TextAlign.Center
@@ -142,122 +166,61 @@ fun SendReceiveScreen(
                     }
                 }
             }
-        } else if (mode == "send") {
-            val selectedFilesCount = files.count { it.isSelected }
-
-            // Summary of selected items
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
+        } else if (mode == "send" && sendStep == 1) {
+            // Step 1: Browse phone storage & select files
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                // Category Filter Chips
+                ScrollableTabRow(
+                    selectedTabIndex = when (selectedCategory) {
+                        null -> 0
+                        FileCategory.APP -> 1
+                        FileCategory.PHOTO -> 2
+                        FileCategory.VIDEO -> 3
+                        FileCategory.MUSIC -> 4
+                        FileCategory.FILE -> 5
+                    },
+                    edgePadding = 0.dp
                 ) {
-                    Column {
-                        Text("الملفات المحددة للإرسال:", fontWeight = FontWeight.Bold)
-                        Text("$selectedFilesCount عنصر جاهز", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Tab(selected = selectedCategory == null, onClick = { selectedCategory = null }) {
+                        Text("الكل (${files.size})", modifier = Modifier.padding(10.dp))
                     }
-                    Badge(containerColor = MaterialTheme.colorScheme.primary) {
-                        Text("$selectedFilesCount", modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp), color = MaterialTheme.colorScheme.onPrimary)
+                    Tab(selected = selectedCategory == FileCategory.APP, onClick = { selectedCategory = FileCategory.APP }) {
+                        Text("تطبيقات", modifier = Modifier.padding(10.dp))
+                    }
+                    Tab(selected = selectedCategory == FileCategory.PHOTO, onClick = { selectedCategory = FileCategory.PHOTO }) {
+                        Text("صور", modifier = Modifier.padding(10.dp))
+                    }
+                    Tab(selected = selectedCategory == FileCategory.VIDEO, onClick = { selectedCategory = FileCategory.VIDEO }) {
+                        Text("فيديو", modifier = Modifier.padding(10.dp))
+                    }
+                    Tab(selected = selectedCategory == FileCategory.MUSIC, onClick = { selectedCategory = FileCategory.MUSIC }) {
+                        Text("موسيقى", modifier = Modifier.padding(10.dp))
+                    }
+                    Tab(selected = selectedCategory == FileCategory.FILE, onClick = { selectedCategory = FileCategory.FILE }) {
+                        Text("ملفات", modifier = Modifier.padding(10.dp))
                     }
                 }
-            }
 
-            if (selectedPeerForBrowse == null) {
-                // Connected devices list with real-time selection
-                Text(
-                    text = "الأجهزة المتصلة عبر الشبكة المحلية (اختر جهازاً لتصفحه وإرسال الملفات):",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
+                // Storage Items List with checkboxes
                 LazyColumn(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(peers) { peer ->
+                    items(filteredFiles) { item ->
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { selectedPeerForBrowse = peer },
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(16.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(48.dp)
-                                            .background(MaterialTheme.colorScheme.primary, CircleShape),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = if (peer.deviceType == "Laptop") Icons.Default.Laptop else Icons.Default.PhoneAndroid,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onPrimary
-                                        )
-                                    }
-                                    Column {
-                                        Text(peer.name, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                                        Text("${peer.deviceType} • متصل الآن", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-                                    }
-                                }
-                                Button(onClick = { selectedPeerForBrowse = peer }) {
-                                    Text("تصفح وارساله")
-                                }
-                            }
-                        }
-                    }
-                }
-            } else {
-                // Real device browsing view (تصفح محتويات الجهاز المختار)
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text("تصفح محتويات: ${selectedPeerForBrowse?.name}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
-                            TextButton(onClick = { selectedPeerForBrowse = null }) {
-                                Text("تغيير الجهاز")
-                            }
-                        }
-                        Text("اختر الملفات أو التطبيقات لإرسالها فوراً لهذا الجهاز:", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f))
-                    }
-                }
-
-                LazyColumn(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(files) { file ->
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
+                                .clickable { onToggleFileSelection(item.id) },
                             shape = RoundedCornerShape(12.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (item.isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                            )
                         ) {
                             Row(
                                 modifier = Modifier
@@ -267,44 +230,149 @@ fun SendReceiveScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Row(
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(14.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Default.InsertDriveFile,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(42.dp)
+                                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), RoundedCornerShape(10.dp)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = when (item.category) {
+                                                FileCategory.APP -> Icons.Default.Apps
+                                                FileCategory.PHOTO -> Icons.Default.Image
+                                                FileCategory.VIDEO -> Icons.Default.Videocam
+                                                FileCategory.MUSIC -> Icons.Default.MusicNote
+                                                FileCategory.FILE -> Icons.Default.InsertDriveFile
+                                            },
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
                                     Column {
-                                        Text(file.name, fontWeight = FontWeight.Bold, maxLines = 1)
-                                        Text("${file.size} • ${file.category}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        Text(item.name, fontWeight = FontWeight.Bold, maxLines = 1)
+                                        Text("${item.size} • ${item.date}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                     }
                                 }
-                                Button(
-                                    onClick = {
-                                        selectedPeerForBrowse?.let { peer ->
-                                            onStartTransfer(peer)
-                                        }
-                                    }
-                                ) {
-                                    Text("إرسال الآن")
-                                }
+                                Checkbox(
+                                    checked = item.isSelected,
+                                    onCheckedChange = { onToggleFileSelection(item.id) }
+                                )
                             }
                         }
                     }
                 }
             }
+
+            // Bottom Action Bar with "تم (Done)" button
+            Surface(
+                tonalElevation = 8.dp,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("تم تحديد: $selectedFilesCount عنصر", fontWeight = FontWeight.Bold)
+                        Text("اختر العناصر ثم اضغط تم", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Button(
+                        onClick = {
+                            if (selectedFilesCount > 0) {
+                                sendStep = 2 // Open camera QR scanner view
+                            }
+                        },
+                        enabled = selectedFilesCount > 0
+                    ) {
+                        Text("تم (متابعة)")
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(Icons.Default.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        } else if (mode == "send" && sendStep == 2) {
+            // Step 2: Open Camera to scan receiver's QR code
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Card(
+                    modifier = Modifier.size(280.dp),
+                    shape = RoundedCornerShape(28.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CameraAlt,
+                                contentDescription = "الكاميرا",
+                                modifier = Modifier.size(72.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "جاري فتح الكاميرا لمسح رمز QR الخاص بالجهاز المستقبل...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(24.dp))
+
+                Text(
+                    text = "قم بتوجيه الكاميرا نحو رمز QR على الجهاز الآخر",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+
+                Spacer(modifier = Modifier.height(24.dp))
+
+                Button(
+                    onClick = {
+                        // Trigger transfer with first available peer or simulated receiver
+                        val defaultPeer = peers.firstOrNull() ?: PeerDevice("p1", "الجهاز المستقبل", "هاتف", "0.5م", "#4CAF50")
+                        onStartTransfer(defaultPeer)
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                ) {
+                    Icon(Icons.Default.Check, contentDescription = null)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("تم المسح بنجاح • بدء الإرسال", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                }
+            }
         } else {
             // Receive View with Distinct, Large, Prominent QR Code
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(24.dp)
+                verticalArrangement = Arrangement.Center
             ) {
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Prominent Large QR Code Card
                 Card(
                     modifier = Modifier.size(280.dp),
                     shape = RoundedCornerShape(32.dp),
@@ -321,7 +389,6 @@ fun SendReceiveScreen(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            // Large Distinct QR Graphic
                             Icon(
                                 imageVector = Icons.Default.QrCode2,
                                 contentDescription = "رمز الاستجابة السريع",
@@ -338,23 +405,21 @@ fun SendReceiveScreen(
                     }
                 }
 
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                Spacer(modifier = Modifier.height(24.dp))
+
+                Text(
+                    text = "جاهز لاستقبال الملفات والتطبيقات",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = "اطلب من المرسل مسح رمز QR أعلاه بكامرته للاتصال وبدء الإرسال الفوري.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
                     modifier = Modifier.padding(horizontal = 16.dp)
-                ) {
-                    Text(
-                        text = "جاهز لاستقبال الملفات والتطبيقات",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "قم بمسح رمز الاستجابة السريع (QR) أعلاه باستخدام جهاز المرسل لربط الأجهزة والبدء الفوري بنقل الملفات.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
-                }
+                )
             }
         }
     }
