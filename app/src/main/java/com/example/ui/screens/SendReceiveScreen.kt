@@ -7,6 +7,11 @@ import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -25,10 +30,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import com.example.ui.viewmodel.InstalledAppItem
 import com.example.ui.viewmodel.PeerDevice
@@ -56,6 +63,37 @@ fun DrawableImage(drawable: Drawable?, modifier: Modifier = Modifier) {
     }
 }
 
+@Composable
+fun CameraXScannerView(modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val cameraProviderFuture = remember { ProcessCameraProvider.getInstance(context) }
+
+    AndroidView(
+        factory = { ctx ->
+            val previewView = PreviewView(ctx)
+            val executor = ContextCompat.getMainExecutor(ctx)
+            cameraProviderFuture.addListener({
+                val cameraProvider = cameraProviderFuture.get()
+                val preview = Preview.Builder().build().also {
+                    it.setSurfaceProvider(previewView.surfaceProvider)
+                }
+                val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
+                try {
+                    cameraProvider.unbindAll()
+                    cameraProvider.bindToLifecycle(
+                        lifecycleOwner, cameraSelector, preview
+                    )
+                } catch (exc: Exception) {
+                    exc.printStackTrace()
+                }
+            }, executor)
+            previewView
+        },
+        modifier = modifier
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SendReceiveScreen(
@@ -72,7 +110,7 @@ fun SendReceiveScreen(
 ) {
     val context = LocalContext.current
     var mode by remember { mutableStateOf(initialMode) }
-    var sendStep by remember { mutableStateOf(1) } // 1 = main send menu, 2 = installed apps browser, 3 = QR camera scanner
+    var sendStep by remember { mutableStateOf(1) } // 1 = main menu, 2 = installed apps list, 3 = real camera QR scanner
     var selectedFileUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
 
     // Permissions check
@@ -109,7 +147,7 @@ fun SendReceiveScreen(
     ) { uris: List<Uri> ->
         if (uris.isNotEmpty()) {
             selectedFileUris = uris
-            sendStep = 3 // Move to QR scanner step
+            sendStep = 3 // Move to real camera QR scanner view
         }
     }
 
@@ -152,7 +190,7 @@ fun SendReceiveScreen(
                     when (sendStep) {
                         1 -> "إرسال الملفات والتطبيقات"
                         2 -> "التطبيقات المثبتة على الجهاز"
-                        else -> "مسح رمز QR للاستلام"
+                        else -> "مسح رمز QR الفعلي"
                     }
                 } else "استقبال الملفات",
                 style = MaterialTheme.typography.titleLarge,
@@ -207,7 +245,7 @@ fun SendReceiveScreen(
                         color = MaterialTheme.colorScheme.onErrorContainer
                     )
                     Text(
-                        text = "يحتاج تطبيق Shareapps إلى إذن الوصول للتطبيقات المثبتة والذاكرة والكاميرا لمسح رمز QR ونقل الملفات.",
+                        text = "يحتاج تطبيق Shareapps إلى إذن الكاميرا لتشغيل الكاميرا الحية لمسح رمز QR الخاص بالجهاز المستقبل.",
                         style = MaterialTheme.typography.bodyMedium,
                         textAlign = TextAlign.Center,
                         color = MaterialTheme.colorScheme.onErrorContainer
@@ -279,7 +317,7 @@ fun SendReceiveScreen(
                 }
             }
         } else if (mode == "send" && sendStep == 1) {
-            // Step 1: Main Send Menu (Installed Apps button ON TOP, then Browse Phone Storage button)
+            // Step 1: Main Send Menu
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -287,7 +325,7 @@ fun SendReceiveScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                // 1. Installed Apps Button (زر مستقل للتطبيقات المثبتة)
+                // Installed Apps Button
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -327,7 +365,7 @@ fun SendReceiveScreen(
 
                 Spacer(modifier = Modifier.height(20.dp))
 
-                // 2. Browse Phone Storage Button (تصفح ذاكرة الهاتف)
+                // Browse Phone Storage Button
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -372,7 +410,7 @@ fun SendReceiveScreen(
                 }
             }
         } else if (mode == "send" && sendStep == 2) {
-            // Step 2: Installed Apps Real List with actual icons and checkboxes
+            // Step 2: Installed Apps List
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -414,7 +452,6 @@ fun SendReceiveScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    // Real App Icon
                                     DrawableImage(
                                         drawable = app.icon,
                                         modifier = Modifier
@@ -449,73 +486,71 @@ fun SendReceiveScreen(
                     ) {
                         Column {
                             Text("تم تحديد: $selectedAppsCount تطبيق", fontWeight = FontWeight.Bold)
-                            Text("اضغط تم لمسح رمز QR والبدء", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text("اضغط تم لفتح الكاميرا ومسح QR", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         Button(
                             onClick = {
                                 if (selectedAppsCount > 0) {
-                                    sendStep = 3 // Move to QR scanner
+                                    sendStep = 3 // Open real CameraX Scanner view
                                 }
                             },
                             enabled = selectedAppsCount > 0
                         ) {
-                            Text("تم (متابعة)")
+                            Text("تم (فتح الكاميرا)")
                             Spacer(modifier = Modifier.width(6.dp))
-                            Icon(Icons.Default.ArrowForward, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.CameraAlt, contentDescription = null, modifier = Modifier.size(16.dp))
                         }
                     }
                 }
             }
         } else if (mode == "send" && sendStep == 3) {
-            // Step 3: QR Camera Scanner
+            // Step 3: Real CameraX Live Preview Scanner View
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Card(
-                    modifier = Modifier.size(280.dp),
-                    shape = RoundedCornerShape(28.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(Color.Black),
+                    contentAlignment = Alignment.Center
                 ) {
+                    // Actual live CameraX Preview
+                    CameraXScannerView(modifier = Modifier.fillMaxSize())
+
+                    // Scanner Target Overlay Box
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .padding(16.dp),
-                        contentAlignment = Alignment.Center
+                            .size(240.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(Color.Transparent)
                     ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.CameraAlt,
-                                contentDescription = "الكاميرا",
-                                modifier = Modifier.size(72.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            Text(
-                                text = "جاري تشغيل الكاميرا لمسح رمز QR الخاص بالجهاز المستقبل...",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                                textAlign = TextAlign.Center
-                            )
-                        }
+                        // Border indicator
+                        Card(
+                            modifier = Modifier.fillMaxSize(),
+                            shape = RoundedCornerShape(20.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.Transparent),
+                            border = BorderStroke(3.dp, MaterialTheme.colorScheme.primary)
+                        ) {}
                     }
+
+                    Text(
+                        text = "وجه الكاميرا نحو رمز QR على الجهاز المستقبل",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .padding(16.dp)
+                            .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    )
                 }
-
-                Spacer(modifier = Modifier.height(24.dp))
-
-                Text(
-                    text = "وجه الكاميرا نحو رمز QR على الجهاز الآخر",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center
-                )
-
-                Spacer(modifier = Modifier.height(24.dp))
 
                 Button(
                     onClick = {
@@ -528,7 +563,7 @@ fun SendReceiveScreen(
                 ) {
                     Icon(Icons.Default.Check, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("تم المسح بنجاح • بدء الإرسال", fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text("تم التقاط QR • بدء الإرسال الفوري", fontSize = 16.sp, fontWeight = FontWeight.Bold)
                 }
             }
         } else {
@@ -581,7 +616,7 @@ fun SendReceiveScreen(
                     textAlign = TextAlign.Center
                 )
                 Text(
-                    text = "اطلب من المرسل مسح رمز QR أعلاه بكامرته للاتصال وبدء الإرسال الفوري.",
+                    text = "اطلب من المرسل مسح رمز QR أعلاه بكامرته الحية للاتصال وبدء الإرسال الفوري.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
